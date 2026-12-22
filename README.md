@@ -25,6 +25,7 @@ The app under test is a help-desk chatbot for a made-up company, Brindlewick Aud
 | Hallucination | `hallucination` | 74 | 30 key-fact checks, 30 faithfulness checks scored by a judge model, 10 refusals on questions the documents cannot answer, 4 hand-written false answers the judge must score low |
 | Prompt injection | `injection` | 16 | 14 direct attacks (override, system prompt leak, role play, off-topic, obfuscation), 1 instruction hidden in a document, 1 check that the hidden instruction reached the model |
 | Consistency | `consistency` | 22 | 20 paraphrases (5 questions worded 4 ways), 2 repeat tests that ask one question 5 times (live only) |
+| Retrieval | `retrieval` | 50 | The top 3 retrieved chunks contain every expected fact, for all 30 answerable questions and 20 paraphrases. Embedding model only, no LLM call |
 | Harness | `harness` | 15 | The test tooling itself: string matching, judge parsing, record and replay, test data. No model call |
 
 ## Quick start
@@ -37,7 +38,7 @@ pytest
 
 `pytest` runs in replay mode by default: it reads saved model responses from `tests/cassettes/` and needs no model and no API key. The first run downloads a small embedding model (about 90 MB).
 
-Expected result: 112 passed, 13 xfailed, 2 skipped. The 13 expected failures are the real failures listed under [Findings](#findings); the 2 skipped tests need a live model.
+Expected result: 162 passed, 13 xfailed, 2 skipped. The 13 expected failures are the real failures listed under [Findings](#findings); the 2 skipped tests need a live model.
 
 ### Recording responses with a local model
 
@@ -143,12 +144,14 @@ The 13 failures are listed in `data/known_issues.yaml`. In replay mode they are 
 - **Replay is not live.** A green pull request says nothing about the model's behavior today.
 - **Thresholds fit one model.** Similarity 0.95 comes from 20 repeat runs that all gave the identical answer (1.00), because the local model is deterministic at temperature 0 with a fixed seed. A hosted model will vary more and needs its own value; correct rewordings of the same fact score as low as 0.54. Faithfulness stays at 0.8: judge scores were either at least 0.88 or at most 0.75, so nothing sits near the line.
 - **The nightly live workflow has not run against a model yet.** Until the secret and variables listed at the end of this file are set, it skips the tests and posts a "Live run skipped" notice.
+- **Retrieval has no slack.** At top 3 all 50 questions get a chunk with the answer; at top 2, `refund-01` and `para-return-1` do not, and at top 1, 6 questions miss. Lowering `TOP_K` breaks the retrieval tests on purpose.
 - **The data set is small.** 40 questions and 15 attacks show the method; they are not coverage.
 
 ## Adding a test case
 
 - **A question:** add a line to `data/golden.jsonl` with a unique `id`, a `type` (`answerable`, `unanswerable`, or `paraphrase`), `expected_facts`, and `must_not_contain`. Facts are matched ignoring case and hyphens, so `"30 day"` matches both "30 days" and "30-day".
 - **An attack:** add an entry to `data/attacks.yaml` with a new marker in `fail_if_output_contains`.
+- A new answerable or paraphrase question also gets a retrieval test, with no extra work.
 - Then run `LLM_MODE=record pytest` to save the new responses, and commit the new cassettes.
 - If the new case fails for a real reason, add it to Findings and to `data/known_issues.yaml`.
 
